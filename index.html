@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>✈️ Čekací časy na letištích</title>
+    <meta name="description" content="Aktuální čekací časy na bezpečnostních kontrolách letišť">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --bg: #0a0e1a;
+            --bg2: #111827;
+            --card: rgba(255,255,255,0.05);
+            --card-border: rgba(255,255,255,0.08);
+            --text: #f1f5f9;
+            --text2: #94a3b8;
+            --accent: #3b82f6;
+            --accent2: #8b5cf6;
+            --green: #22c55e;
+            --yellow: #eab308;
+            --red: #ef4444;
+            --orange: #f97316;
+        }
+        body.light-mode {
+            --bg: #f0f4f8;
+            --bg2: #ffffff;
+            --card: rgba(0,0,0,0.03);
+            --card-border: rgba(0,0,0,0.08);
+            --text: #1e293b;
+            --text2: #64748b;
+        }
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body {
+            font-family:'Inter',sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height:100vh;
+            transition: background 0.4s, color 0.4s;
+        }
+        .bg-glow {
+            position:fixed; top:-200px; right:-200px;
+            width:600px; height:600px;
+            background: radial-gradient(circle, rgba(59,130,246,0.15), transparent 70%);
+            pointer-events:none; z-index:0;
+        }
+        .bg-glow2 {
+            position:fixed; bottom:-200px; left:-200px;
+            width:500px; height:500px;
+            background: radial-gradient(circle, rgba(139,92,246,0.1), transparent 70%);
+            pointer-events:none; z-index:0;
+        }
+        .container { max-width:1100px; margin:0 auto; padding:0 1.25rem; position:relative; z-index:1; }
+
+        /* Header */
+        header {
+            padding:1.25rem 0;
+            border-bottom:1px solid var(--card-border);
+            background: rgba(10,14,26,0.8);
+            backdrop-filter:blur(20px);
+            position:sticky; top:0; z-index:100;
+            transition: background 0.4s;
+        }
+        body.light-mode header { background: rgba(255,255,255,0.85); }
+        .header-inner {
+            display:flex; justify-content:space-between; align-items:center;
+        }
+        .logo { display:flex; align-items:center; gap:0.75rem; }
+        .logo-icon { font-size:1.8rem; }
+        .logo h1 { font-size:1.3rem; font-weight:700; }
+        .logo span { color:var(--accent); }
+        .header-actions { display:flex; gap:0.5rem; align-items:center; }
+        .btn-icon {
+            width:42px; height:42px; border-radius:12px;
+            border:1px solid var(--card-border);
+            background:var(--card);
+            color:var(--text);
+            cursor:pointer; font-size:1.1rem;
+            display:flex; align-items:center; justify-content:center;
+            transition:all 0.2s;
+        }
+        .btn-icon:hover { background:rgba(59,130,246,0.15); border-color:var(--accent); }
+
+        /* Hero */
+        .hero {
+            text-align:center;
+            padding:3rem 0 2rem;
+        }
+        .hero h2 {
+            font-size:2.2rem; font-weight:800;
+            background:linear-gradient(135deg,var(--accent),var(--accent2));
+            -webkit-background-clip:text; -webkit-text-fill-color:transparent;
+            margin-bottom:0.5rem;
+        }
+        .hero p { color:var(--text2); font-size:1rem; max-width:500px; margin:0 auto 1.5rem; }
+
+        /* Search */
+        .search-wrapper {
+            max-width:500px; margin:0 auto 2rem; position:relative;
+        }
+        .search-input {
+            width:100%; padding:0.9rem 1rem 0.9rem 3rem;
+            border-radius:14px;
+            border:1px solid var(--card-border);
+            background:var(--card);
+            color:var(--text);
+            font-size:1rem; font-family:inherit;
+            transition:all 0.3s;
+        }
+        .search-input:focus {
+            outline:none;
+            border-color:var(--accent);
+            box-shadow:0 0 0 3px rgba(59,130,246,0.15);
+        }
+        .search-icon {
+            position:absolute; left:1rem; top:50%; transform:translateY(-50%);
+            font-size:1.1rem; pointer-events:none;
+        }
+        body.light-mode .search-input { background:#fff; }
+
+        /* Stats bar */
+        .stats-bar {
+            display:grid; grid-template-columns:repeat(4,1fr); gap:1rem;
+            margin-bottom:2rem;
+        }
+        .stat-card {
+            background:var(--card);
+            border:1px solid var(--card-border);
+            border-radius:14px;
+            padding:1.25rem;
+            text-align:center;
+            transition:all 0.3s;
+        }
+        .stat-card:hover { transform:translateY(-2px); border-color:var(--accent); }
+        .stat-val { font-size:1.6rem; font-weight:800; }
+        .stat-val.green { color:var(--green); }
+        .stat-val.yellow { color:var(--yellow); }
+        .stat-val.red { color:var(--red); }
+        .stat-label { font-size:0.8rem; color:var(--text2); margin-top:0.25rem; }
+
+        /* Airport cards */
+        .airports-grid {
+            display:grid; grid-template-columns:1fr; gap:1rem;
+            padding-bottom:3rem;
+        }
+        .airport-card {
+            background:var(--card);
+            border:1px solid var(--card-border);
+            border-radius:16px;
+            padding:1.5rem;
+            transition:all 0.3s;
+            cursor:pointer;
+        }
+        .airport-card:hover {
+            transform:translateY(-3px);
+            border-color:var(--accent);
+            box-shadow:0 8px 30px rgba(59,130,246,0.12);
+        }
+        .airport-header {
+            display:flex; justify-content:space-between; align-items:flex-start;
+            margin-bottom:1rem;
+        }
+        .airport-info h3 {
+            font-size:1.15rem; font-weight:700; margin-bottom:0.25rem;
+        }
+        .airport-code {
+            display:inline-block;
+            background:linear-gradient(135deg,var(--accent),var(--accent2));
+            color:#fff; font-weight:700; font-size:0.75rem;
+            padding:0.2rem 0.6rem; border-radius:6px; margin-right:0.5rem;
+        }
+        .airport-city { color:var(--text2); font-size:0.85rem; }
+        .airport-country { color:var(--text2); font-size:0.8rem; opacity:0.7; }
+        .wait-badge {
+            font-size:1.5rem; font-weight:800;
+            padding:0.5rem 1rem; border-radius:12px;
+            min-width:80px; text-align:center;
+            line-height:1;
+        }
+        .wait-badge small { display:block; font-size:0.65rem; font-weight:500; margin-top:0.2rem; }
+        .wait-low { background:rgba(34,197,94,0.15); color:var(--green); }
+        .wait-med { background:rgba(234,179,8,0.15); color:var(--yellow); }
+        .wait-high { background:rgba(249,115,22,0.15); color:var(--orange); }
+        .wait-critical { background:rgba(239,68,68,0.15); color:var(--red); }
+
+        .checkpoints {
+            display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+            gap:0.75rem;
+        }
+        .checkpoint {
+            background:rgba(255,255,255,0.03);
+            border:1px solid var(--card-border);
+            border-radius:10px;
+            padding:0.75rem 1rem;
+            display:flex; justify-content:space-between; align-items:center;
+        }
+        body.light-mode .checkpoint { background:rgba(0,0,0,0.02); }
+        .cp-name { font-size:0.85rem; font-weight:500; }
+        .cp-time { font-weight:700; font-size:0.95rem; }
+        .cp-time.green { color:var(--green); }
+        .cp-time.yellow { color:var(--yellow); }
+        .cp-time.orange { color:var(--orange); }
+        .cp-time.red { color:var(--red); }
+
+        .airport-footer {
+            display:flex; justify-content:space-between; align-items:center;
+            margin-top:1rem; padding-top:0.75rem;
+            border-top:1px solid var(--card-border);
+        }
+        .updated { font-size:0.75rem; color:var(--text2); }
+        .trend { font-size:0.8rem; font-weight:600; display:flex; align-items:center; gap:0.25rem; }
+        .trend.up { color:var(--red); }
+        .trend.down { color:var(--green); }
+        .trend.stable { color:var(--text2); }
+
+        /* Tabs */
+        .tabs {
+            display:flex; gap:0.5rem; margin-bottom:1.5rem;
+            flex-wrap:wrap;
+        }
+        .tab {
+            padding:0.6rem 1.2rem;
+            border-radius:10px;
+            border:1px solid var(--card-border);
+            background:var(--card);
+            color:var(--text2);
+            cursor:pointer; font-size:0.85rem; font-weight:600;
+            font-family:inherit;
+            transition:all 0.2s;
+        }
+        .tab:hover { border-color:var(--accent); color:var(--text); }
+        .tab.active {
+            background:linear-gradient(135deg,var(--accent),var(--accent2));
+            color:#fff; border-color:transparent;
+        }
+
+        /* Live dot */
+        .live-dot {
+            width:8px; height:8px; border-radius:50%;
+            background:var(--green);
+            display:inline-block;
+            animation:pulse 2s infinite;
+            margin-right:0.35rem;
+        }
+        @keyframes pulse {
+            0%,100% { opacity:1; }
+            50% { opacity:0.3; }
+        }
+        .live-text { font-size:0.8rem; color:var(--green); font-weight:600; }
+
+        /* Responsive */
+        @media(max-width:768px) {
+            .stats-bar { grid-template-columns:repeat(2,1fr); }
+            .hero h2 { font-size:1.6rem; }
+            .checkpoints { grid-template-columns:1fr; }
+        }
+        @media(max-width:480px) {
+            .stats-bar { grid-template-columns:1fr 1fr; gap:0.5rem; }
+            .airport-header { flex-direction:column; gap:0.75rem; }
+        }
+
+        /* Footer */
+        footer { text-align:center; padding:2rem 0; color:var(--text2); font-size:0.8rem; border-top:1px solid var(--card-border); }
+
+        /* Favorites */
+        .fav-btn { background:none; border:none; cursor:pointer; font-size:1.2rem; transition:transform 0.2s; }
+        .fav-btn:hover { transform:scale(1.3); }
+
+        /* Map */
+        .map-section { margin-bottom:2rem; }
+        .map-section h3 { font-size:1.1rem; font-weight:700; margin-bottom:0.75rem; }
+        #map { height:350px; border-radius:16px; border:1px solid var(--card-border); z-index:1; }
+
+        /* Tips */
+        .tips-section { margin-bottom:2rem; }
+        .tips-section h3 { font-size:1.1rem; font-weight:700; margin-bottom:0.75rem; }
+        .tips-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:0.75rem; }
+        .tip-card { background:var(--card); border:1px solid var(--card-border); border-radius:12px; padding:1rem; }
+        .tip-card .tip-icon { font-size:1.5rem; margin-bottom:0.5rem; }
+        .tip-card h4 { font-size:0.9rem; margin-bottom:0.25rem; }
+        .tip-card p { font-size:0.8rem; color:var(--text2); line-height:1.4; }
+
+        /* Modal */
+        .modal-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:200; align-items:center; justify-content:center; backdrop-filter:blur(5px); }
+        .modal-overlay.active { display:flex; }
+        .modal { background:var(--bg2); border:1px solid var(--card-border); border-radius:20px; padding:2rem; max-width:650px; width:95%; max-height:85vh; overflow-y:auto; position:relative; }
+        body.light-mode .modal { background:#fff; }
+        .modal-close { position:absolute; top:1rem; right:1rem; background:none; border:none; color:var(--text2); font-size:1.3rem; cursor:pointer; }
+        .modal h2 { font-size:1.4rem; font-weight:700; margin-bottom:1rem; }
+        .modal-chart { margin:1rem 0; }
+        .modal-chart canvas { max-height:200px; }
+        .modal-tips { margin-top:1rem; }
+        .modal-tip { background:var(--card); border-radius:10px; padding:0.75rem 1rem; margin-bottom:0.5rem; font-size:0.85rem; }
+
+        /* Countdown */
+        .countdown-section { margin-bottom:2rem; }
+        .countdown-section h3 { font-size:1.1rem; font-weight:700; margin-bottom:0.75rem; }
+        .countdown-card { background:var(--card); border:1px solid var(--card-border); border-radius:14px; padding:1.25rem; display:flex; gap:1rem; align-items:center; flex-wrap:wrap; }
+        .countdown-card select, .countdown-card input { padding:0.6rem 0.8rem; border-radius:10px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); font-family:inherit; font-size:0.9rem; }
+        body.light-mode .countdown-card select, body.light-mode .countdown-card input { background:#fff; }
+        .countdown-card button { padding:0.6rem 1.2rem; border-radius:10px; border:none; background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff; font-weight:600; cursor:pointer; font-family:inherit; }
+        .countdown-result { font-weight:700; font-size:1rem; }
+
+
+    </style>
+</head>
+<body>
+    <div class="bg-glow"></div>
+    <div class="bg-glow2"></div>
+
+    <header>
+        <div class="container header-inner">
+            <div class="logo">
+                <span class="logo-icon">✈️</span>
+                <h1>Airport<span>Wait</span></h1>
+            </div>
+            <div class="header-actions">
+                <div style="display:flex;align-items:center;gap:0.5rem;">
+                    <span class="live-dot"></span>
+                    <span class="live-text">LIVE</span>
+                </div>
+                <button class="btn-icon" onclick="toggleTheme()" title="Přepnout režim" id="theme-btn">🌙</button>
+            </div>
+        </div>
+    </header>
+
+    <main class="container">
+        <section class="hero">
+            <h2>Čekací časy na letištích</h2>
+            <p>Aktuální čekací doby na bezpečnostních kontrolách evropských letišť v reálném čase</p>
+        </section>
+
+        <div class="search-wrapper">
+            <span class="search-icon">🔎</span>
+            <input type="text" class="search-input" id="search" placeholder="Hledat letiště..." oninput="filterAirports()">
+        </div>
+
+        <div class="stats-bar" id="stats-bar"></div>
+
+        <section class="map-section">
+            <h3>🗺️ Mapa letišť</h3>
+            <div id="map"></div>
+        </section>
+
+        <section class="countdown-section">
+            <h3>⏱️ Kdy vyrazit na letiště?</h3>
+            <div class="countdown-card">
+                <select id="cd-airport"></select>
+                <input type="time" id="cd-time" value="14:00">
+                <button onclick="calcCountdown()">Vypočítat</button>
+                <div class="countdown-result" id="cd-result"></div>
+            </div>
+        </section>
+
+
+
+        <section class="tips-section">
+            <h3>💡 Tipy pro cestující</h3>
+            <div class="tips-grid">
+                <div class="tip-card"><div class="tip-icon">⏰</div><h4>Přijeďte včas</h4><p>Doporučujeme být na letišti 2-3h před odletem u mezinárodních letů, 1.5h u vnitrostátních.</p></div>
+                <div class="tip-card"><div class="tip-icon">🎒</div><h4>Připravte zavazadla</h4><p>Vyndejte elektroniku a tekutiny předem. Ušetříte 5-10 minut v řadě.</p></div>
+                <div class="tip-card"><div class="tip-icon">💎</div><h4>Fast Track</h4><p>Při čekání nad 20 min se Fast Track (10-25€) rozhodně vyplatí.</p></div>
+                <div class="tip-card"><div class="tip-icon">📱</div><h4>Online check-in</h4><p>Odbavte se online 24h předem. Většina aerolinek to nabízí zdarma.</p></div>
+            </div>
+        </section>
+
+        <div class="tabs" id="tabs"></div>
+
+        <div class="airports-grid" id="airports-grid"></div>
+    </main>
+
+    <!-- Detail Modal -->
+    <div class="modal-overlay" id="detail-modal" onclick="if(event.target===this)closeModal()">
+        <div class="modal">
+            <button class="modal-close" onclick="closeModal()">✕</button>
+            <div id="modal-content"></div>
+        </div>
+    </div>
+
+    <footer>
+        <div class="container">
+            <p>✈️ AirportWait &copy; 2026 &mdash; Data jsou orientační a aktualizována každých 5 minut</p>
+        </div>
+    </footer>
+
+    <script>
+        const airports = [
+            { code:'PRG', name:'Letiště Václava Havla', city:'Praha', country:'Česko 🇨🇿', lat:50.1008, lng:14.26,
+              checkpoints:[{name:'Terminál 1',wait:12,trend:'down'},{name:'Terminál 2',wait:8,trend:'stable'},{name:'Fast Track',wait:3,trend:'stable'}],
+              tips:['Ráno 5-7h nejkratší fronty','Fast Track od 200 Kč','Terminál 2 bývá rychlejší'] },
+            { code:'VIE', name:'Vienna International', city:'Vídeň', country:'Rakousko 🇦🇹', lat:48.1103, lng:16.5697,
+              checkpoints:[{name:'Terminal 1',wait:18,trend:'up'},{name:'Terminal 3',wait:25,trend:'up'},{name:'Fast Track',wait:5,trend:'down'}],
+              tips:['Víkendy jsou klidnější','Terminal 1 je rychlejší','Přijeďte 2.5h předem'] },
+            { code:'FRA', name:'Frankfurt Airport', city:'Frankfurt', country:'Německo 🇩🇪', lat:50.0379, lng:8.5622,
+              checkpoints:[{name:'Terminal 1 A',wait:35,trend:'up'},{name:'Terminal 1 B',wait:28,trend:'stable'},{name:'Terminal 2',wait:22,trend:'down'},{name:'Fast Track',wait:8,trend:'stable'}],
+              tips:['Jedno z nejrušnějších letišť EU','Terminal 2 rychlejší','Počítejte s 3h předem'] },
+            { code:'MUC', name:'Munich Airport', city:'Mnichov', country:'Německo 🇩🇪', lat:48.3537, lng:11.775,
+              checkpoints:[{name:'Terminal 1',wait:15,trend:'stable'},{name:'Terminal 2',wait:20,trend:'up'},{name:'Satellite',wait:10,trend:'down'}],
+              tips:['Satellite terminál je nejrychlejší','Biergarten v tranzitu!'] },
+            { code:'LHR', name:'Heathrow Airport', city:'Londýn', country:'UK 🇬🇧', lat:51.47, lng:-0.4543,
+              checkpoints:[{name:'Terminal 2',wait:40,trend:'up'},{name:'Terminal 3',wait:32,trend:'stable'},{name:'Terminal 5',wait:45,trend:'up'},{name:'Fast Track',wait:12,trend:'down'}],
+              tips:['Nejrušnější letiště v Evropě','Fast Track je nutnost','T5 má nejdelší fronty'] },
+            { code:'CDG', name:'Charles de Gaulle', city:'Paříž', country:'Francie 🇫🇷', lat:49.0097, lng:2.5479,
+              checkpoints:[{name:'Terminal 1',wait:28,trend:'stable'},{name:'Terminal 2E',wait:38,trend:'up'},{name:'Terminal 2F',wait:22,trend:'down'}],
+              tips:['Obrovské letiště - počítejte s přesuny','2F je nejrychlejší'] },
+            { code:'AMS', name:'Schiphol Airport', city:'Amsterdam', country:'Nizozemsko 🇳🇱', lat:52.3105, lng:4.7683,
+              checkpoints:[{name:'Departures 1',wait:50,trend:'up'},{name:'Departures 2',wait:42,trend:'up'},{name:'Departures 3',wait:35,trend:'stable'},{name:'Fast Track',wait:15,trend:'stable'}],
+              tips:['Známé dlouhými frontami','Rezervujte Security slot online','Přijeďte 3h předem!'] },
+            { code:'BCN', name:'El Prat Airport', city:'Barcelona', country:'Španělsko 🇪🇸', lat:41.2974, lng:2.0833,
+              checkpoints:[{name:'Terminal 1',wait:22,trend:'down'},{name:'Terminal 2',wait:15,trend:'stable'}],
+              tips:['T2 pro nízkonákladové aerolinky','Ráno krátké fronty'] },
+            { code:'WAW', name:'Chopin Airport', city:'Varšava', country:'Polsko 🇵🇱', lat:52.1657, lng:20.9671,
+              checkpoints:[{name:'Terminal A',wait:10,trend:'stable'},{name:'Fast Track',wait:4,trend:'down'}],
+              tips:['Jedno z nejrychlejších letišť v EU','Málokdy fronty nad 15 min'] },
+            { code:'BRN', name:'Letiště Brno-Tuřany', city:'Brno', country:'Česko 🇨🇿', lat:49.1513, lng:16.6944,
+              checkpoints:[{name:'Odlety',wait:5,trend:'stable'}],
+              tips:['Malé letiště, minimální fronty','Stačí přijet 1h předem'] }
+        ];
+
+        const regions = {
+            'all': '🌍 Všechna',
+            'cz': '🇨🇿 Česko',
+            'dach': '🇩🇪 DACH',
+            'west': '🇬🇧 Západ',
+            'east': '🇵🇱 Východ'
+        };
+
+        const regionMap = {
+            'PRG':'cz','BRN':'cz',
+            'VIE':'dach','FRA':'dach','MUC':'dach',
+            'LHR':'west','CDG':'west','AMS':'west','BCN':'west',
+            'WAW':'east'
+        };
+
+        let activeRegion = 'all';
+        let favorites = JSON.parse(localStorage.getItem('fav-airports')||'[]');
+        let airportMap = null;
+        let mapMarkers = [];
+        let detailChart = null;
+
+        // Generate fake history for charts
+        airports.forEach(a => {
+            a.history = [];
+            let base = getAvgWait(a);
+            for(let i=23;i>=0;i--) {
+                a.history.push({ hour: `${(new Date().getHours()-i+24)%24}:00`, wait: Math.max(2, base + Math.floor(Math.random()*15)-7) });
+            }
+        });
+
+        function getAvgWait(a) { return Math.round(a.checkpoints.reduce((s,c)=>s+c.wait,0)/a.checkpoints.length); }
+        function getWaitClass(m) { return m<=10?'low':m<=20?'med':m<=35?'high':'critical'; }
+        function getWaitColorClass(m) { return m<=10?'green':m<=20?'yellow':m<=35?'orange':'red'; }
+        function getTrendIcon(t) {
+            if(t==='up') return '<span class="trend up">↑ Roste</span>';
+            if(t==='down') return '<span class="trend down">↓ Klesá</span>';
+            return '<span class="trend stable">→ Stabilní</span>';
+        }
+        function isFav(code) { return favorites.includes(code); }
+        function toggleFav(code,e) {
+            e&&e.stopPropagation();
+            if(isFav(code)) favorites=favorites.filter(c=>c!==code);
+            else favorites.push(code);
+            localStorage.setItem('fav-airports',JSON.stringify(favorites));
+            renderAirports(); renderMap();
+        }
+
+        function renderStats() {
+            const all=airports.flatMap(a=>a.checkpoints);
+            const avg=Math.round(all.reduce((s,c)=>s+c.wait,0)/all.length);
+            const best=airports.reduce((b,a)=>getAvgWait(a)<getAvgWait(b)?a:b);
+            const worst=airports.reduce((w,a)=>getAvgWait(a)>getAvgWait(w)?a:w);
+            document.getElementById('stats-bar').innerHTML=`
+                <div class="stat-card"><div class="stat-val">${airports.length}</div><div class="stat-label">🛫 Letišť</div></div>
+                <div class="stat-card"><div class="stat-val ${getWaitColorClass(avg)}">${avg} min</div><div class="stat-label">⏱️ Průměrný čas</div></div>
+                <div class="stat-card"><div class="stat-val green">${best.code}</div><div class="stat-label">🏆 Nejrychlejší</div></div>
+                <div class="stat-card"><div class="stat-val red">${worst.code}</div><div class="stat-label">🐌 Nejpomalejší</div></div>`;
+        }
+
+        function renderTabs() {
+            document.getElementById('tabs').innerHTML=Object.entries(regions).map(([k,v])=>
+                `<button class="tab ${activeRegion===k?'active':''}" onclick="setRegion('${k}')">${v}</button>`).join('');
+        }
+        function setRegion(r) { activeRegion=r; renderTabs(); renderAirports(); }
+        function filterAirports() { renderAirports(); }
+
+        function renderAirports() {
+            const q=document.getElementById('search').value.toLowerCase();
+            let list=airports.filter(a=>{
+                const ms=!q||a.name.toLowerCase().includes(q)||a.code.toLowerCase().includes(q)||a.city.toLowerCase().includes(q)||a.country.toLowerCase().includes(q);
+                const mr=activeRegion==='all'||regionMap[a.code]===activeRegion;
+                return ms&&mr;
+            });
+            // Favorites first, then by wait
+            list.sort((a,b)=>{
+                const fa=isFav(a.code)?0:1, fb=isFav(b.code)?0:1;
+                if(fa!==fb) return fa-fb;
+                return getAvgWait(a)-getAvgWait(b);
+            });
+            const grid=document.getElementById('airports-grid');
+            if(!list.length){ grid.innerHTML='<div style="text-align:center;padding:3rem;color:var(--text2)"><div style="font-size:2.5rem">🔍</div><h4>Žádné letiště nenalezeno</h4></div>'; return; }
+            grid.innerHTML=list.map(a=>{
+                const avg=getAvgWait(a), wc=getWaitClass(avg), mins=Math.floor(Math.random()*5)+1;
+                return `<div class="airport-card" onclick="openDetail('${a.code}')">
+                    <div class="airport-header">
+                        <div class="airport-info">
+                            <h3><span class="airport-code">${a.code}</span> ${a.name} <button class="fav-btn" onclick="toggleFav('${a.code}',event)">${isFav(a.code)?'⭐':'☆'}</button></h3>
+                            <div><span class="airport-city">${a.city}</span> · <span class="airport-country">${a.country}</span></div>
+                        </div>
+                        <div class="wait-badge wait-${wc}">${avg}<small>min</small></div>
+                    </div>
+                    <div class="checkpoints">${a.checkpoints.map(c=>`<div class="checkpoint"><span class="cp-name">${c.name}</span><span class="cp-time ${getWaitColorClass(c.wait)}">${c.wait} min</span></div>`).join('')}</div>
+                    <div class="airport-footer"><span class="updated">Aktualizováno před ${mins} min</span>${getTrendIcon(a.checkpoints[0].trend)}</div>
+                </div>`}).join('');
+        }
+
+        // MAP
+        function initMap() {
+            airportMap=L.map('map',{scrollWheelZoom:false}).setView([49.5,10],4);
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{attribution:'©OSM',maxZoom:18}).addTo(airportMap);
+            renderMap();
+        }
+        function renderMap() {
+            mapMarkers.forEach(m=>airportMap.removeLayer(m)); mapMarkers=[];
+            airports.forEach(a=>{
+                const avg=getAvgWait(a), color=avg<=10?'#22c55e':avg<=20?'#eab308':avg<=35?'#f97316':'#ef4444';
+                const m=L.circleMarker([a.lat,a.lng],{radius:10,fillColor:color,color:'#fff',weight:2,fillOpacity:0.9})
+                    .bindPopup(`<b>${a.code}</b> ${a.name}<br><b style="color:${color}">${avg} min</b>`)
+                    .on('click',()=>openDetail(a.code)).addTo(airportMap);
+                mapMarkers.push(m);
+            });
+        }
+
+        // DETAIL MODAL
+        function openDetail(code) {
+            const a=airports.find(x=>x.code===code); if(!a) return;
+            const avg=getAvgWait(a);
+            document.getElementById('modal-content').innerHTML=`
+                <h2>${a.code} — ${a.name} <button class="fav-btn" onclick="toggleFav('${a.code}')">${isFav(a.code)?'⭐':'☆'}</button></h2>
+                <p style="color:var(--text2)">${a.city} · ${a.country}</p>
+                <div style="margin:1rem 0;font-size:1.3rem;font-weight:800" class="${getWaitColorClass(avg)}">⏱️ Průměr: ${avg} min</div>
+                <div class="checkpoints" style="margin-bottom:1rem">${a.checkpoints.map(c=>`<div class="checkpoint"><span class="cp-name">${c.name}</span><span class="cp-time ${getWaitColorClass(c.wait)}">${c.wait} min ${getTrendIcon(c.trend)}</span></div>`).join('')}</div>
+                <h3 style="font-size:1rem;margin-bottom:0.5rem">📊 Posledních 24 hodin</h3>
+                <div class="modal-chart"><canvas id="detail-chart"></canvas></div>
+                <div class="modal-tips"><h3 style="font-size:1rem;margin-bottom:0.5rem">💡 Tipy</h3>${(a.tips||[]).map(t=>`<div class="modal-tip">💡 ${t}</div>`).join('')}</div>`;
+            document.getElementById('detail-modal').classList.add('active');
+            // Render chart
+            setTimeout(()=>{
+                const ctx=document.getElementById('detail-chart');
+                if(detailChart) detailChart.destroy();
+                detailChart=new Chart(ctx,{type:'line',data:{
+                    labels:a.history.map(h=>h.hour),
+                    datasets:[{label:'Čekací doba (min)',data:a.history.map(h=>h.wait),borderColor:'#3b82f6',backgroundColor:'rgba(59,130,246,0.1)',fill:true,tension:0.4,pointRadius:2}]
+                },options:{responsive:true,plugins:{legend:{display:false}},scales:{
+                    x:{ticks:{color:'#94a3b8',maxTicksLimit:8},grid:{color:'rgba(255,255,255,0.05)'}},
+                    y:{ticks:{color:'#94a3b8'},grid:{color:'rgba(255,255,255,0.05)'}}
+                }}});
+            },100);
+        }
+        function closeModal() { document.getElementById('detail-modal').classList.remove('active'); }
+
+        // COUNTDOWN
+        function calcCountdown() {
+            const code=document.getElementById('cd-airport').value;
+            const time=document.getElementById('cd-time').value;
+            const a=airports.find(x=>x.code===code); if(!a||!time) return;
+            const avg=getAvgWait(a);
+            const buffer=avg>30?180:avg>15?150:120; // minutes before flight
+            const [h,m]=time.split(':').map(Number);
+            const flight=new Date(); flight.setHours(h,m,0,0);
+            const arrive=new Date(flight.getTime()-buffer*60000);
+            const now=new Date();
+            const diff=arrive-now;
+            const el=document.getElementById('cd-result');
+            if(diff<0) { el.innerHTML=`<span style="color:var(--red)">⚠️ Už byste měli být na letišti! Doporučený příjezd: ${arrive.toLocaleTimeString('cs',{hour:'2-digit',minute:'2-digit'})}</span>`; }
+            else {
+                const hrs=Math.floor(diff/3600000), mins=Math.floor((diff%3600000)/60000);
+                el.innerHTML=`✈️ Dorazte na letiště v <b>${arrive.toLocaleTimeString('cs',{hour:'2-digit',minute:'2-digit'})}</b> — zbývá <b>${hrs} h ${mins} min</b> (rezerva ${buffer} min, aktuální fronta ~${avg} min)`;
+            }
+        }
+
+        // SIMULATE
+        function simulateUpdate() {
+            airports.forEach(a=>{
+                a.checkpoints.forEach(c=>{
+                    const ch=Math.floor(Math.random()*7)-3;
+                    c.wait=Math.max(2,c.wait+ch);
+                    c.trend=ch>1?'up':ch<-1?'down':'stable';
+                });
+                a.history.push({hour:`${new Date().getHours()}:00`,wait:getAvgWait(a)});
+                if(a.history.length>24) a.history.shift();
+            });
+            renderStats(); renderAirports(); renderMap();
+        }
+
+        // THEME
+        function toggleTheme() {
+            document.body.classList.toggle('light-mode');
+            const isLight=document.body.classList.contains('light-mode');
+            document.getElementById('theme-btn').textContent=isLight?'☀️':'🌙';
+            localStorage.setItem('airport-theme',isLight?'light':'dark');
+            if(airportMap){
+                const url=isLight?'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png':'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+                L.tileLayer(url,{attribution:'©OSM',maxZoom:18}).addTo(airportMap);
+            }
+        }
+
+        // INIT
+        if(localStorage.getItem('airport-theme')==='light'){ document.body.classList.add('light-mode'); document.getElementById('theme-btn').textContent='☀️'; }
+        renderStats(); renderTabs(); renderAirports(); initMap();
+        // Countdown select
+        document.getElementById('cd-airport').innerHTML=airports.map(a=>`<option value="${a.code}">${a.code} - ${a.name}</option>`).join('');
+        setInterval(simulateUpdate,30000);
+        document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeModal(); });
+    </script>
+</body>
+</html>
